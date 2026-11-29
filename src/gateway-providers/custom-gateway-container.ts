@@ -206,9 +206,83 @@ export async function ensureGatewayRunning(rt: GatewayRuntime, secret: string): 
   return now.address;
 }
 
+/** Container records from `container list --all` or `docker ps -a`, in any shape the CLI emits. */
+export function parseContainerList(output: string): unknown[] {
+  const trimmed = output.trim();
+  if (!trimmed) return [];
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return trimmed
+      .split('\n')
+      .filter(Boolean)
+      .flatMap((line) => {
+        try {
+          return [JSON.parse(line) as unknown];
+        } catch {
+          return [];
+        }
+      });
+  }
+}
+
+/** Network names a container record is attached to, across runtime dialects. */
+export function attachedNetworks(record: unknown): string[] {
+  const asRecord = (value: unknown): Record<string, unknown> | undefined =>
+    value && typeof value === 'object' ? (value as Record<string, unknown>) : undefined;
+
+  const rec = asRecord(record);
+  if (!rec) return [];
+  const names = new Set<string>();
+  for (const source of [asRecord(rec.configuration)?.networks, asRecord(rec.status)?.networks]) {
+    if (!Array.isArray(source)) continue;
+    for (const leg of source) {
+      const name = asRecord(leg)?.network;
+      if (typeof name === 'string' && name) names.add(name);
+    }
+  }
+  if (typeof rec.Networks === 'string') {
+    for (const name of rec.Networks.split(',')) if (name.trim()) names.add(name.trim());
+  }
+  const settings = asRecord(asRecord(rec.NetworkSettings)?.Networks);
+  if (settings) for (const name of Object.keys(settings)) names.add(name);
+  return [...names];
+}
+
+/**
+ * Drop the host-only network once nothing is attached to it.
+ *
+ * `infra` counts a network without containers as a bridge held for nothing
+ * (`infra-contract.md` §2/§7). The network is shared by every install on the
+ * machine, so "unused" means no container at all is attached — another copy's
+ * gateway may still be using it. When the runtime cannot list containers the
+ * network stays: deleting it out from under a session is worse than an empty
+ * one.
+ */
+async function removeEgressNetworkIfUnused(rt: GatewayRuntime): Promise<void> {
+  const args = rt.bin === 'container' ? ['list', '--all', '--format', 'json'] : ['ps', '-a', '--format', '{{json .}}'];
+  let listing: string;
+  try {
+    listing = await run(rt.bin, args, 15_000);
+  } catch (error) {
+    log.debug('Could not list containers; keeping the egress network', { network: rt.egressNetwork, error });
+    return;
+  }
+  const attached = parseContainerList(listing).some((record) => attachedNetworks(record).includes(rt.egressNetwork));
+  if (attached) return;
+  try {
+    await run(rt.bin, ['network', 'rm', rt.egressNetwork], 30_000);
+    log.info('Removed empty host-only egress network', { network: rt.egressNetwork });
+  } catch {
+    // Attached somewhere we cannot see, or the runtime declined: leave it.
+  }
+}
+
 /** Remove the gateway container so the next session recreates it, e.g. after an image rebuild. */
 export async function removeGateway(rt: GatewayRuntime): Promise<void> {
   await run(rt.bin, ['rm', '--force', rt.name], 30_000).catch(() => undefined);
+  await removeEgressNetworkIfUnused(rt);
 }
 
 /**

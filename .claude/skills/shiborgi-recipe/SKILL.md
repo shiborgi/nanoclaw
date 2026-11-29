@@ -37,15 +37,20 @@ host would derive different install slugs from a symlinked path.
    TZ=America/Sao_Paulo
    NANOCLAW_RUNTIME_DRIVER=apple-container
    CONTAINER_RUNTIME=container
+   NANOCLAW_EGRESS_NETWORK=agents
    CONTAINER_BUILD_OPTIONS=--cpus 4 --memory 8192mb --build-arg BUN_INSTALL_ATTEMPTS=6
    NANOCLAW_GATEWAY_PROVIDER=custom-gateway
    DEFAULT_AGENT_PROVIDER=opencode
    OPENCODE_PROVIDER=opencode-go
    OPENCODE_MODEL=opencode-go/deepseek-v4-flash
    OPENCODE_SMALL_MODEL=opencode-go/deepseek-v4-flash
+   WEBHOOK_PORT=3099
    ```
 
-   Set `WEBHOOK_PORT` when another service on the Mac holds 3000.
+   `NANOCLAW_EGRESS_NETWORK=agents` attaches the install to the shared host-only
+   network provisioned by `infra` (`192.168.128.0/24`, check `G6` and 9-bridge
+   budget `G3`). Set a unique `WEBHOOK_PORT` (never 3000, reserved by `lastro-web`).
+   Keep `.env` at `0600` (`chmod 600 .env`) because it holds `NANOCLAW_GATEWAY_SECRET`.
    `DEFAULT_AGENT_PROVIDER` must be in place before the first agent group is
    created; a group keeps the provider it was created with.
 3. `pnpm exec tsx .claude/skills/add-custom-gateway/scripts/setup.ts` — install

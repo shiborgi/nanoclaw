@@ -7,6 +7,28 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({ root: '', service: 'running', groups: 0, channels: {} as Record<string, string> }));
+
+/** Channel credentials that `verify` also reads from `process.env`; a real one on the
+ * host (a GITHUB_TOKEN in the shell, say) would otherwise add a channel the fixture
+ * never configured and flip STATUS. */
+const CHANNEL_ENV_KEYS = [
+  'DISCORD_BOT_TOKEN',
+  'TELEGRAM_BOT_TOKEN',
+  'SLACK_BOT_TOKEN',
+  'SLACK_APP_TOKEN',
+  'GITHUB_TOKEN',
+  'LINEAR_API_KEY',
+  'GCHAT_CREDENTIALS',
+  'TEAMS_APP_ID',
+  'TEAMS_APP_PASSWORD',
+  'WEBEX_BOT_TOKEN',
+  'MATRIX_ACCESS_TOKEN',
+  'RESEND_API_KEY',
+  'WHATSAPP_ACCESS_TOKEN',
+  'IMESSAGE_ENABLED',
+  'PHOTON_PROJECT_ID',
+  'PHOTON_PROJECT_SECRET',
+];
 vi.mock('child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('child_process')>()),
   execSync: vi.fn((command: string) => {
@@ -54,8 +76,10 @@ beforeEach(() => {
     throw new Error('verify_exit');
   });
   vi.mocked(emitStatus).mockClear();
+  for (const key of CHANNEL_ENV_KEYS) vi.stubEnv(key, '');
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   fs.rmSync(host.root, { recursive: true, force: true });
 });

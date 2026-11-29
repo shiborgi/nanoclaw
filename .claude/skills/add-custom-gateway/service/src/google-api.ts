@@ -30,6 +30,8 @@ export interface GoogleRequest {
   /** Query parameters; undefined values are dropped rather than sent empty. */
   query?: Record<string, string | number | boolean | undefined>;
   body?: unknown;
+  /** Content-Type when `body` is a raw string (e.g. a Drive media upload). */
+  contentType?: string;
 }
 
 /** Injected so tests drive the tool surface without reaching the network. */
@@ -51,13 +53,18 @@ function buildUrl(request: GoogleRequest): string {
  * a parse error about the error.
  */
 export async function callGoogle(accessToken: string, request: GoogleRequest): Promise<unknown> {
+  const rawBody = typeof request.body === 'string';
   const response = await fetch(buildUrl(request), {
     method: request.method,
     headers: {
       authorization: `Bearer ${accessToken}`,
-      ...(request.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(request.body === undefined
+        ? {}
+        : { 'content-type': rawBody ? (request.contentType ?? 'text/plain; charset=utf-8') : 'application/json' }),
     },
-    ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
+    ...(request.body === undefined
+      ? {}
+      : { body: rawBody ? (request.body as string) : JSON.stringify(request.body) }),
     signal: AbortSignal.timeout(30_000),
   });
 

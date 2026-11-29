@@ -100,11 +100,13 @@ async function createDriveFile(
 ): Promise<unknown> {
   const created = (await fetcher(accessToken, definition.request(args))) as { id?: string };
   if (!created.id) throw new GoogleApiError('Drive did not return a file id', 502);
+  const mimeType = typeof args.mimeType === 'string' && args.mimeType ? args.mimeType : 'text/plain';
   const updated = await fetcher(accessToken, {
     method: 'PATCH',
     url: `${DRIVE_UPLOAD_API}/files/${encodeURIComponent(created.id)}`,
     query: { uploadType: 'media', fields: 'id,name,mimeType,webViewLink' },
     body: String(args.content ?? ''),
+    contentType: mimeType,
   });
   return updated;
 }

@@ -169,13 +169,15 @@ describe('drive', () => {
   });
 
   it('creates a file as metadata then bytes', async () => {
-    const { calls, fetcher } = recorder([{ id: 'new1' }, { id: 'new1', name: 'a.txt' }]);
-    await call('google-drive', 'create_file', { name: 'a.txt', content: 'hello' }, fetcher);
+    const { calls, fetcher } = recorder([{ id: 'new1' }, { id: 'new1', name: 'a.csv', mimeType: 'text/csv' }]);
+    await call('google-drive', 'create_file', { name: 'a.csv', content: 'a;b\n1;2\n', mimeType: 'text/csv' }, fetcher);
     expect(calls[0]!.method).toBe('POST');
-    expect((calls[0]!.body as any).name).toBe('a.txt');
+    expect((calls[0]!.body as any).name).toBe('a.csv');
+    expect((calls[0]!.body as any).mimeType).toBe('text/csv');
     expect(calls[1]!.method).toBe('PATCH');
     expect(calls[1]!.query).toMatchObject({ uploadType: 'media' });
-    expect(calls[1]!.body).toBe('hello');
+    expect(calls[1]!.body).toBe('a;b\n1;2\n');
+    expect(calls[1]!.contentType).toBe('text/csv');
   });
 
   it('writes sheet cells by A1 range as user-entered values', async () => {
@@ -447,5 +449,32 @@ describe('callGoogle body handling', () => {
         callGoogle('t', { method: 'GET', url: 'https://example.test/f' }),
       ),
     ).rejects.toThrow('File not found: abc');
+  });
+
+  it('sends a raw string body verbatim with its contentType instead of JSON-stringifying it', async () => {
+    let seenHeaders: Record<string, string> | undefined;
+    let seenBody: unknown;
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      seenHeaders = init?.headers as Record<string, string>;
+      seenBody = init?.body;
+      return new Response('{"id":"f1","mimeType":"text/csv"}', {
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+    try {
+      const csv = 'forma_pagamento;valor\nPix;145.55\n';
+      await callGoogle('t', {
+        method: 'PATCH',
+        url: 'https://www.googleapis.com/upload/drive/v3/files/f1',
+        query: { uploadType: 'media' },
+        body: csv,
+        contentType: 'text/csv',
+      });
+      expect(seenHeaders?.['content-type']).toBe('text/csv');
+      expect(seenBody).toBe(csv);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });
